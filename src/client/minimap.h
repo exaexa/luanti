@@ -62,7 +62,9 @@ struct MinimapPixel {
 	//! The topmost node that the minimap displays.
 	MapNode n;
 	u16 height;
-	u16 air_count;
+	u16 air_lo_count;
+	u16 air_mi_count;
+	u16 air_hi_count;
 };
 
 struct MinimapMapblock {

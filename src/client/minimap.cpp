@@ -114,7 +114,9 @@ void MinimapUpdateThread::getMap(v3s16 pos, s16 size, s16 height)
 	for (int z = 0; z < size; z++)
 	for (int x = 0; x < size; x++) {
 		MinimapPixel &mmpixel = data->minimap_scan[x + z * size];
-		mmpixel.air_count = 0;
+		mmpixel.air_lo_count = 0;
+		mmpixel.air_mi_count = 0;
+		mmpixel.air_hi_count = 0;
 		mmpixel.height = 0;
 		mmpixel.n = MapNode(CONTENT_AIR);
 	}
@@ -147,7 +149,9 @@ void MinimapUpdateThread::getMap(v3s16 pos, s16 size, s16 height)
 			MinimapPixel &out_pixel =
 				data->minimap_scan[inmap_pos.X + inmap_pos.Z * size];
 
-			out_pixel.air_count += in_pixel.air_count;
+			out_pixel.air_lo_count += in_pixel.air_lo_count;
+			out_pixel.air_mi_count += in_pixel.air_mi_count;
+			out_pixel.air_hi_count += in_pixel.air_hi_count;
 			if (in_pixel.n.param0 != CONTENT_AIR) {
 				out_pixel.n = in_pixel.n;
 				out_pixel.height = inmap_pos.Y + in_pixel.height;
@@ -381,15 +385,22 @@ void Minimap::setAngle(f32 angle)
 
 void Minimap::blitMinimapPixelsToImageRadar(video::IImage *map_image)
 {
-	video::SColor c(240, 0, 0, 0);
+	video::SColor empty(240, 0, 0, 0);
+	video::SColor c = empty;
+
 	for (s16 x = 0; x < data->mode.map_size; x++)
 	for (s16 z = 0; z < data->mode.map_size; z++) {
 		MinimapPixel *mmpixel = &data->minimap_scan[x + z * data->mode.map_size];
 
-		if (mmpixel->air_count > 0)
-			c.setGreen(core::clamp(core::round32(32 + mmpixel->air_count * 8), 0, 255));
-		else
-			c.setGreen(0);
+		if (mmpixel->air_lo_count > 0
+				|| mmpixel -> air_mi_count > 0
+				|| mmpixel->air_hi_count>0) {
+			// color correctness here assumes MAP_BLOCKSIZE == 16
+			c.setRed(core::clamp(core::round32(32 + 10 * mmpixel->air_lo_count), 0, 255));
+			c.setGreen(core::clamp(core::round32(32 + 5 * mmpixel->air_mi_count), 0, 255));
+			c.setBlue(core::clamp(core::round32(32 + 10 * mmpixel->air_hi_count), 0, 255));
+		}
+		else c = empty;
 
 		map_image->setPixel(x, data->mode.map_size - z - 1, c);
 	}
@@ -729,7 +740,7 @@ void MinimapMapblock::getMinimapNodes(VoxelManipulator *vmanip, const NodeDefMan
 {
 	for (s16 x = 0; x < MAP_BLOCKSIZE; x++)
 	for (s16 z = 0; z < MAP_BLOCKSIZE; z++) {
-		s16 air_count = 0;
+		u16 air_lo_count = 0, air_mi_count=0, air_hi_count=0;
 		bool surface_found = false;
 		MinimapPixel *mmpixel = &data[z * MAP_BLOCKSIZE + x];
 
@@ -742,13 +753,36 @@ void MinimapMapblock::getMinimapNodes(VoxelManipulator *vmanip, const NodeDefMan
 				mmpixel->n = n;
 				surface_found = true;
 			} else if (f.drawtype == NDT_AIRLIKE) {
-				air_count++;
+				// hue-style calculation
+				const u16 unit = MAP_BLOCKSIZE / 4;
+				const u16 part = y / unit;
+				const u16 rest = y % unit;
+				switch(part) {
+				case 0:
+					air_lo_count += unit;
+					air_mi_count += rest;
+					break;
+				case 1:
+					air_lo_count += unit - rest;
+					air_mi_count += unit;
+					break;
+				case 2:
+					air_mi_count += unit;
+					air_hi_count += rest;
+					break;
+				case 3:
+					air_mi_count += unit - rest;
+					air_hi_count += unit;
+					break;
+				}
 			}
 		}
 
 		if (!surface_found)
 			mmpixel->n = MapNode(CONTENT_AIR);
 
-		mmpixel->air_count = air_count;
+		mmpixel->air_lo_count = air_lo_count;
+		mmpixel->air_mi_count = air_mi_count;
+		mmpixel->air_hi_count = air_hi_count;
 	}
 }
